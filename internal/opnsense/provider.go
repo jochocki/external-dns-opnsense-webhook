@@ -34,7 +34,7 @@ func NewOpnsenseProvider(domainFilter endpoint.DomainFilter, config *Config) (pr
 
 // Records returns the current DNS records from OPNsense.
 func (p *Provider) Records(ctx context.Context) ([]*endpoint.Endpoint, error) {
-	log.Debugf("Records: retrieving records from opnsense (%s)", p.client.Config.Plugin)
+	log.Debugf("Records: retrieving records from opnsense (%s)", p.client.Plugin)
 
 	records, err := p.client.getRecords()
 	if err != nil {

@@ -145,7 +145,7 @@ func (u *unboundPlugin) fetchAliases(c *httpClient) ([]unboundAliasRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var decoded unboundAliasSearchResponse
 	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
@@ -218,7 +218,7 @@ func (u *unboundPlugin) createCNAME(c *httpClient, ep *endpoint.Endpoint) error 
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	return nil
 }
@@ -243,7 +243,7 @@ func (u *unboundPlugin) deleteCNAME(c *httpClient, ep *endpoint.Endpoint) error 
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	return nil
 }

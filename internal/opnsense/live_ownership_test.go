@@ -204,7 +204,7 @@ func TestLiveOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	status, _ := io.ReadAll(resp.Body)
 	t.Logf("dnsmasq status: %s", status)
 }
@@ -218,7 +218,7 @@ func resolve(t *testing.T, c *httpClient, names ...string) {
 		t.Logf("resolve: %v", err)
 		return
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var settings struct {
 		Dnsmasq struct {
 			Port string `json:"port"`

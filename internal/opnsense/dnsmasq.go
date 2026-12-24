@@ -129,7 +129,7 @@ func (d *dnsmasqPlugin) fetchRows(c *httpClient) ([]dnsmasqSearchRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var decoded dnsmasqSearchResponse
 	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {

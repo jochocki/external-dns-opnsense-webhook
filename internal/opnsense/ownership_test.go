@@ -3,6 +3,7 @@ package opnsense
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -82,7 +83,8 @@ func TestSyncLifecycle(t *testing.T) {
 			if len(stub.deletedPaths) != 0 {
 				t.Errorf("update must be in place, deleted %v", stub.deletedPaths)
 			}
-			if h := stub.hosts[0]; h.IP != "10.0.0.2" || h.Cnames != "www.example.com" {
+			i := slices.IndexFunc(stub.hosts, func(h dnsmasqSearchRow) bool { return recordTypeFromIP(h.IP) == "A" })
+			if h := stub.hosts[i]; h.IP != "10.0.0.2" || h.Cnames != "www.example.com" {
 				t.Errorf("unexpected entry after update: %+v", h)
 			}
 			assertSettled(t, p, prefix, desired("10.0.0.2")...)

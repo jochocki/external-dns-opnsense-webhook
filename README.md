@@ -118,9 +118,10 @@ Another option would be to create `dnsendpoint` CRDs for all the records you nee
 2. Create an API keypair for the user you created in step 1.
 
 3. Create (or use an existing) group to limit your user's permissions. For the Unbound backend the known required privileges are:
-- `Services: Unbound DNS: Edit Host and Domain Override`
-- `Services: Unbound (MVC)`
-- `Status: DNS Overview`
+
+    - `Services: Unbound DNS: Edit Host and Domain Override`
+    - `Services: Unbound (MVC)`
+    - `Status: DNS Overview`
 
     The first of these already covers the Host Alias endpoints, so CNAME support needs no additional privilege.
 
@@ -250,6 +251,7 @@ OPNSENSE_HOST=https://192.168.0.1 OPNSENSE_API_SECRET=<secret value> OPNSENSE_AP
 Thanks to all the people who donate their time to the [Home Operations](https://discord.gg/home-operations) Discord community.
 
 I'd like to thank the following people for answering my hare-brained questions:
+
 - @kashalls
 - @onedr0p
 - @uhthomas

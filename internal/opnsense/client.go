@@ -68,7 +68,7 @@ func (c *httpClient) login() error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return nil
 }
 
@@ -85,7 +85,7 @@ func (c *httpClient) doRequest(method, reqPath string, body io.Reader) (*http.Re
 
 	c.setHeaders(req)
 
-	resp, err := c.Client.Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +93,7 @@ func (c *httpClient) doRequest(method, reqPath string, body io.Reader) (*http.Re
 	log.Debugf("doRequest: response %d from %s %s", resp.StatusCode, method, u)
 
 	if resp.StatusCode != http.StatusOK {
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		return nil, fmt.Errorf("doRequest: %s %s returned %d", method, u, resp.StatusCode)
 	}
 
@@ -116,7 +116,7 @@ func (c *httpClient) getPrimaryRecords() ([]record, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	records, err := c.plugin.decodeRecords(resp.Body)
 	if err != nil {
@@ -161,7 +161,7 @@ func (c *httpClient) getRecords() ([]record, error) {
 func (c *httpClient) createRecord(ep *endpoint.Endpoint) error {
 	if !c.plugin.supportsType(ep.RecordType) {
 		log.Warnf("createRecord: %s records are not supported by the %s plugin, skipping %s",
-			ep.RecordType, c.Config.Plugin, ep.DNSName)
+			ep.RecordType, c.Plugin, ep.DNSName)
 		return nil
 	}
 
@@ -193,7 +193,7 @@ func (c *httpClient) createRecord(ep *endpoint.Endpoint) error {
 func (c *httpClient) deleteRecord(ep *endpoint.Endpoint) error {
 	if !c.plugin.supportsType(ep.RecordType) {
 		log.Warnf("deleteRecord: %s records are not supported by the %s plugin, skipping %s",
-			ep.RecordType, c.Config.Plugin, ep.DNSName)
+			ep.RecordType, c.Plugin, ep.DNSName)
 		return nil
 	}
 
@@ -240,7 +240,7 @@ func (c *httpClient) mutate(reqPath string, body []byte) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	return decodeResult(resp.Body, reqPath, &apiResult{})
 }
@@ -304,13 +304,13 @@ func (c *httpClient) reconfigure() error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return nil
 }
 
 // setHeaders adds auth and content-type headers to a request.
 func (c *httpClient) setHeaders(req *http.Request) {
-	auth := base64.StdEncoding.EncodeToString([]byte(c.Config.Key + ":" + c.Config.Secret))
+	auth := base64.StdEncoding.EncodeToString([]byte(c.Key + ":" + c.Secret))
 	req.Header.Add("Authorization", "Basic "+auth)
 	req.Header.Add("Accept", "application/json")
 	if req.Method != http.MethodGet {

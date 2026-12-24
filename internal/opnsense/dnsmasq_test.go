@@ -36,10 +36,10 @@ func (s *dnsmasqStub) provider(t *testing.T) *Provider {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/dnsmasq/service/status", func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `{"status":"running"}`)
+		_, _ = io.WriteString(w, `{"status":"running"}`)
 	})
 	mux.HandleFunc("/api/dnsmasq/service/reconfigure", func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `{"status":"ok"}`)
+		_, _ = io.WriteString(w, `{"status":"ok"}`)
 	})
 	mux.HandleFunc("/api/dnsmasq/settings/searchHost", func(w http.ResponseWriter, r *http.Request) {
 		if err := json.NewEncoder(w).Encode(dnsmasqSearchResponse{Rows: s.hosts}); err != nil {
@@ -62,7 +62,7 @@ func (s *dnsmasqStub) provider(t *testing.T) *Provider {
 			IP:     req.Host.IP,
 			Descr:  req.Host.Descr,
 		})
-		fmt.Fprintf(w, `{"result":"saved","uuid":"new-host-%d"}`, s.nextUUID)
+		_, _ = fmt.Fprintf(w, `{"result":"saved","uuid":"new-host-%d"}`, s.nextUUID)
 	})
 	mux.HandleFunc("/api/dnsmasq/settings/setHost/", func(w http.ResponseWriter, r *http.Request) {
 		uuid := strings.TrimPrefix(r.URL.Path, "/api/dnsmasq/settings/setHost/")
@@ -96,13 +96,13 @@ func (s *dnsmasqStub) provider(t *testing.T) *Provider {
 		if !found {
 			t.Errorf("stub: setHost for unknown uuid %q", uuid)
 		}
-		io.WriteString(w, `{"result":"saved"}`)
+		_, _ = io.WriteString(w, `{"result":"saved"}`)
 	})
 	mux.HandleFunc("/api/dnsmasq/settings/delHost/", func(w http.ResponseWriter, r *http.Request) {
 		s.deletedPaths = append(s.deletedPaths, r.URL.Path)
 		uuid := strings.TrimPrefix(r.URL.Path, "/api/dnsmasq/settings/delHost/")
 		s.hosts = slices.DeleteFunc(s.hosts, func(h dnsmasqSearchRow) bool { return h.UUID == uuid })
-		io.WriteString(w, `{"result":"deleted"}`)
+		_, _ = io.WriteString(w, `{"result":"deleted"}`)
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.unexpected = append(s.unexpected, r.URL.Path)

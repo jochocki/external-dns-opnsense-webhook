@@ -38,10 +38,10 @@ func (s *unboundStub) server(t *testing.T) *httptest.Server {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/unbound/service/status", func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `{"status":"running"}`)
+		_, _ = io.WriteString(w, `{"status":"running"}`)
 	})
 	mux.HandleFunc("/api/unbound/service/reconfigure", func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `{"status":"ok"}`)
+		_, _ = io.WriteString(w, `{"status":"ok"}`)
 	})
 	mux.HandleFunc("/api/unbound/settings/searchHostOverride", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, unboundSearchResponse{Rows: s.overrides})
@@ -66,16 +66,16 @@ func (s *unboundStub) server(t *testing.T) *httptest.Server {
 			Server:   req.Host.Server,
 			TxtData:  req.Host.TxtData,
 		})
-		io.WriteString(w, `{"result":"saved"}`)
+		_, _ = io.WriteString(w, `{"result":"saved"}`)
 	})
 	mux.HandleFunc("/api/unbound/settings/addHostAlias", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		s.addedAliases = append(s.addedAliases, string(body))
-		io.WriteString(w, `{"result":"saved"}`)
+		_, _ = io.WriteString(w, `{"result":"saved"}`)
 	})
 	mux.HandleFunc("/api/unbound/settings/", func(w http.ResponseWriter, r *http.Request) {
 		s.deletedPaths = append(s.deletedPaths, r.URL.Path)
-		io.WriteString(w, `{"result":"deleted"}`)
+		_, _ = io.WriteString(w, `{"result":"deleted"}`)
 	})
 
 	srv := httptest.NewServer(mux)

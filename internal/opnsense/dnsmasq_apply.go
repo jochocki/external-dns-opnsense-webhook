@@ -298,7 +298,7 @@ func (s *dnsmasqSession) addHost(ep *endpoint.Endpoint, descr string) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var result apiResult
 	if err := decodeResult(resp.Body, s.d.addPath(), &result); err != nil {
