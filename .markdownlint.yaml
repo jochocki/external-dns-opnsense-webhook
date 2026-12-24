@@ -1,0 +1,4 @@
+# Prose is written one paragraph per line, so line length is not checked.
+MD013: false
+# The README header is centred with HTML.
+MD033: false
