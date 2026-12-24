@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"sigs.k8s.io/external-dns/endpoint"
+	"sigs.k8s.io/external-dns/plan"
 )
 
 // pluginBackend abstracts the API differences between OPNsense DNS plugins.
@@ -34,6 +35,26 @@ type pluginBackend interface {
 	supportsType(recordType string) bool
 }
 
+// cnameLister is implemented by plugins that store CNAMEs.
+type cnameLister interface {
+	// listCNAMEs returns the CNAME records the plugin is currently storing.
+	// records holds the primary records already fetched by the caller, so
+	// implementations can resolve targets without refetching them.
+	listCNAMEs(c *httpClient, records []record) ([]record, error)
+}
+
+// changeApplier is implemented by plugins that must apply a change set as a
+// whole. It replaces the record-by-record path through the client.
+type changeApplier interface {
+	applyChanges(c *httpClient, changes *plan.Changes) error
+}
+
+// ownershipLister is implemented by plugins that keep the TXT registry's
+// ownership records somewhere other than as TXT records.
+type ownershipLister interface {
+	listOwnership(c *httpClient) ([]record, error)
+}
+
 // cnameBackend is an optional extension implemented by plugins that can
 // represent CNAME records.
 //
@@ -47,10 +68,7 @@ type pluginBackend interface {
 // In both cases a CNAME can only exist alongside its target: the target must
 // already be present as an A or AAAA record.
 type cnameBackend interface {
-	// listCNAMEs returns the CNAME records the plugin is currently storing.
-	// records holds the primary records already fetched by the caller, so
-	// implementations can resolve targets without refetching them.
-	listCNAMEs(c *httpClient, records []record) ([]record, error)
+	cnameLister
 
 	// createCNAME stores a CNAME. It returns an error if the target does not
 	// resolve to an existing record.

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,22 +60,36 @@ func (s *dnsmasqStub) provider(t *testing.T) *Provider {
 			Host:   req.Host.Host,
 			Domain: req.Host.Domain,
 			IP:     req.Host.IP,
+			Descr:  req.Host.Descr,
 		})
-		io.WriteString(w, `{"result":"saved"}`)
+		fmt.Fprintf(w, `{"result":"saved","uuid":"new-host-%d"}`, s.nextUUID)
 	})
 	mux.HandleFunc("/api/dnsmasq/settings/setHost/", func(w http.ResponseWriter, r *http.Request) {
 		uuid := strings.TrimPrefix(r.URL.Path, "/api/dnsmasq/settings/setHost/")
 		body, _ := io.ReadAll(r.Body)
 		s.setBodies[uuid] = string(body)
 
-		var req dnsmasqSetCnamesBody
+		var req struct {
+			Host map[string]string `json:"host"`
+		}
 		if err := json.Unmarshal(body, &req); err != nil {
 			t.Errorf("stub: decode setHost: %v", err)
 		}
 		found := false
 		for i := range s.hosts {
 			if s.hosts[i].UUID == uuid {
-				s.hosts[i].Cnames = req.Host.Cnames
+				for field, value := range req.Host {
+					switch field {
+					case "cnames":
+						s.hosts[i].Cnames = value
+					case "descr":
+						s.hosts[i].Descr = value
+					case "ip":
+						s.hosts[i].IP = value
+					default:
+						t.Errorf("stub: unexpected setHost field %q", field)
+					}
+				}
 				found = true
 			}
 		}
@@ -85,6 +100,8 @@ func (s *dnsmasqStub) provider(t *testing.T) *Provider {
 	})
 	mux.HandleFunc("/api/dnsmasq/settings/delHost/", func(w http.ResponseWriter, r *http.Request) {
 		s.deletedPaths = append(s.deletedPaths, r.URL.Path)
+		uuid := strings.TrimPrefix(r.URL.Path, "/api/dnsmasq/settings/delHost/")
+		s.hosts = slices.DeleteFunc(s.hosts, func(h dnsmasqSearchRow) bool { return h.UUID == uuid })
 		io.WriteString(w, `{"result":"deleted"}`)
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -297,14 +314,15 @@ func TestDnsmasqCreateCNAMEIdempotent(t *testing.T) {
 
 // Repointing a CNAME must remove it from the old entry, not leave a duplicate
 // that would render two conflicting cname= lines.
-func TestDnsmasqCreateCNAMEMovesBetweenTargets(t *testing.T) {
+func TestDnsmasqCreateCNAMEUpdateMovesBetweenTargets(t *testing.T) {
 	stub := &dnsmasqStub{hosts: []dnsmasqSearchRow{
 		{UUID: "host-uuid-1", Host: "web", Domain: "example.com", IP: "10.0.0.1", Cnames: "www.example.com"},
 		{UUID: "host-uuid-2", Host: "api", Domain: "example.com", IP: "10.0.0.2"},
 	}}
 
 	err := stub.provider(t).ApplyChanges(context.Background(), &plan.Changes{
-		Create: []*endpoint.Endpoint{cnameChange("www.example.com", "api.example.com")},
+		UpdateOld: []*endpoint.Endpoint{cnameChange("www.example.com", "web.example.com")},
+		UpdateNew: []*endpoint.Endpoint{cnameChange("www.example.com", "api.example.com")},
 	})
 	if err != nil {
 		t.Fatalf("ApplyChanges: %v", err)

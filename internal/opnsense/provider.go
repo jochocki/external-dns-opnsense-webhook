@@ -64,6 +64,13 @@ func (p *Provider) Records(ctx context.Context) ([]*endpoint.Endpoint, error) {
 // deleted before the records they may point at, and created only after those
 // records exist.
 func (p *Provider) ApplyChanges(ctx context.Context, changes *plan.Changes) error {
+	if a, ok := p.client.plugin.(changeApplier); ok {
+		if err := a.applyChanges(p.client, changes); err != nil {
+			return err
+		}
+		return p.client.reconfigure()
+	}
+
 	deleteCNAMEs, deleteRest := partitionCNAMEs(append(changes.UpdateOld, changes.Delete...))
 	for _, ep := range append(deleteCNAMEs, deleteRest...) {
 		if err := p.client.deleteRecord(ep); err != nil {

@@ -23,11 +23,11 @@ The webhook talks to one OPNsense DNS plugin at a time, selected with the `OPNSE
 | `OPNSENSE_PLUGIN` | OPNsense service | Supported record types |
 | ----------------- | ---------------- | ---------------------- |
 | `unbound` (default) | Unbound DNS | A, AAAA, TXT, CNAME |
-| `dnsmasq` | Dnsmasq DNS & DHCP | A, AAAA, CNAME |
+| `dnsmasq` | Dnsmasq DNS & DHCP | A, AAAA, CNAME, registry TXT |
 
 If `OPNSENSE_PLUGIN` is unset the webhook defaults to `unbound`, matching the behavior of earlier releases.
 
-Record types a plugin cannot represent are logged and skipped rather than failing the sync, so pointing ExternalDNS at the dnsmasq backend with `registry: txt` will not work — use `registry: noop`, or the Unbound backend.
+Record types a plugin cannot represent are logged and skipped rather than failing the sync. On dnsmasq that includes ordinary TXT records, but `registry: txt` works: see [Ownership on dnsmasq](#ownership-on-dnsmasq).
 
 ### Unbound
 
@@ -40,7 +40,7 @@ Because an Alias references its target by internal ID rather than by name, **a C
 
 ### Dnsmasq
 
-A and AAAA records map to dnsmasq's host entries. TXT records have no representation here and are skipped with a warning.
+A and AAAA records map to dnsmasq's host entries. Ordinary TXT records have no representation here and are skipped with a warning.
 
 CNAME records are stored in the `CNAME records` field of the host entry they point at, which OPNsense renders into `dnsmasq.conf` as a `cname=` directive. They are not records in their own right, so **a CNAME can only be created if its target exists as an A or AAAA host entry**, exactly as on Unbound. Creating or removing one rewrites that field on the target entry and leaves the rest of the entry untouched.
 
@@ -51,6 +51,20 @@ Two consequences worth knowing:
 
 > [!NOTE]
 > CNAME support on this backend requires OPNsense >= 25.7, which is when the `CNAME records` field was added to dnsmasq host entries. On 25.1.x the field does not exist and CNAMEs will silently fail to apply, so ExternalDNS will retry them on every sync.
+
+#### Ownership on dnsmasq
+
+With `registry: txt`, ExternalDNS records what it owns in TXT records. Dnsmasq has no TXT records, so the webhook keeps them in the description of the host entry they describe, after anything already written there:
+
+```text
+Office printer [external-dns a-printer.example.com=heritage=external-dns,external-dns/owner=default]
+```
+
+This makes `policy: sync` safe to use: ExternalDNS only updates or deletes records carrying its own `txtOwnerId`.
+
+- Don't edit the `[external-dns ...]` block. Removing it makes ExternalDNS treat the record as unmanaged.
+- Entries that existed before have no ownership and are never changed. To hand one over to ExternalDNS, delete it and let ExternalDNS recreate it. This includes records created earlier with `registry: noop`.
+- Deleting a host entry would also delete its CNAMEs and DHCP reservation. If an owned entry still has either when its record is removed, the entry is kept and only released from ownership, so remove it by hand.
 
 ### Structuring Your Unbound Records
 
@@ -176,7 +190,7 @@ Another option would be to create `dnsendpoint` CRDs for all the records you nee
       - --ignore-ingress-tls-spec
     policy: sync
     sources: ["ingress", "service", "crd"]
-    registry: noop
+    registry: noop # on dnsmasq, prefer "txt" with a txtOwnerId: see "Ownership on dnsmasq"
     domainFilters: ["example.com"] # replace with your domain
     ```
 

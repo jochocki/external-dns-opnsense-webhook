@@ -1,21 +1,23 @@
 package opnsense
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
-	"net/http"
 	"strings"
 
-	log "github.com/sirupsen/logrus"
 	"sigs.k8s.io/external-dns/endpoint"
 )
 
 // dnsmasqPlugin implements pluginBackend for OPNsense dnsmasq.
 type dnsmasqPlugin struct{}
 
-// Dnsmasq can represent CNAMEs, as a list on the target host entry.
-var _ cnameBackend = (*dnsmasqPlugin)(nil)
+// Dnsmasq represents CNAMEs as a list on the target host entry, and ownership
+// in its description.
+var (
+	_ cnameLister     = (*dnsmasqPlugin)(nil)
+	_ changeApplier   = (*dnsmasqPlugin)(nil)
+	_ ownershipLister = (*dnsmasqPlugin)(nil)
+)
 
 // setHostPath is the endpoint for updating an existing host entry. Only the
 // fields present in the request body are changed, so it can be used to rewrite
@@ -33,6 +35,10 @@ type dnsmasqSearchRow struct {
 	// Cnames is a comma-separated list of FQDNs that alias this entry.
 	// Added in OPNsense 25.7; empty on earlier releases.
 	Cnames string `json:"cnames"`
+
+	Descr    string `json:"descr"`
+	HWAddr   string `json:"hwaddr"`
+	ClientID string `json:"client_id"`
 }
 
 type dnsmasqSearchResponse struct {
@@ -44,14 +50,7 @@ type dnsmasqAddBody struct {
 		Host   string `json:"host"`
 		Domain string `json:"domain"`
 		IP     string `json:"ip"`
-	} `json:"host"`
-}
-
-// dnsmasqSetCnamesBody carries only the cnames field, so that updating it
-// leaves the rest of the host entry untouched.
-type dnsmasqSetCnamesBody struct {
-	Host struct {
-		Cnames string `json:"cnames"`
+		Descr  string `json:"descr,omitempty"`
 	} `json:"host"`
 }
 
@@ -92,12 +91,17 @@ func (d *dnsmasqPlugin) decodeRecords(body io.Reader) ([]record, error) {
 }
 
 func (d *dnsmasqPlugin) encodeRecord(ep *endpoint.Endpoint) ([]byte, error) {
+	return d.encodeHost(ep, "")
+}
+
+func (d *dnsmasqPlugin) encodeHost(ep *endpoint.Endpoint, descr string) ([]byte, error) {
 	hostname, domain := splitFQDN(ep.DNSName)
 
 	var body dnsmasqAddBody
 	body.Host.Host = hostname
 	body.Host.Domain = domain
 	body.Host.IP = ep.Targets[0]
+	body.Host.Descr = descr
 
 	return json.Marshal(body)
 }
@@ -134,28 +138,6 @@ func (d *dnsmasqPlugin) fetchRows(c *httpClient) ([]dnsmasqSearchRow, error) {
 	return decoded.Rows, nil
 }
 
-// setCnames rewrites the cnames list of a single host entry. Fields omitted
-// from the body are left untouched by the OPNsense API.
-func (d *dnsmasqPlugin) setCnames(c *httpClient, uuid string, names []string) error {
-	var body dnsmasqSetCnamesBody
-	body.Host.Cnames = strings.Join(names, ",")
-
-	encoded, err := json.Marshal(body)
-	if err != nil {
-		return err
-	}
-
-	log.Debugf("setCnames: POST %s body: %s", dnsmasqSetHostPath+uuid, string(encoded))
-
-	resp, err := c.doRequest(http.MethodPost, dnsmasqSetHostPath+uuid, bytes.NewReader(encoded))
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	return nil
-}
-
 func (d *dnsmasqPlugin) listCNAMEs(c *httpClient, records []record) ([]record, error) {
 	rows, err := d.fetchRows(c)
 	if err != nil {
@@ -180,73 +162,28 @@ func (d *dnsmasqPlugin) listCNAMEs(c *httpClient, records []record) ([]record, e
 	return cnames, nil
 }
 
-func (d *dnsmasqPlugin) createCNAME(c *httpClient, ep *endpoint.Endpoint) error {
-	records, err := c.getPrimaryRecords()
-	if err != nil {
-		return err
-	}
-	target, err := resolveCNAMETarget(records, ep)
-	if err != nil {
-		return err
-	}
-
+// listOwnership returns the registry TXT records held in entry descriptions.
+func (d *dnsmasqPlugin) listOwnership(c *httpClient) ([]record, error) {
 	rows, err := d.fetchRows(c)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	// The alias may already be recorded, either on this target or on another
-	// entry left over from a previous target.
+	var records []record
 	for _, row := range rows {
-		for _, name := range splitCnames(row.Cnames) {
-			if name != ep.DNSName {
-				continue
-			}
-			if row.UUID == target.uuid {
-				log.Debugf("createCNAME: %s already aliases %s, skipping", ep.DNSName, target.uuid)
-				return nil
-			}
-			// Pointing elsewhere now — drop it from the old entry first.
-			log.Debugf("createCNAME: moving %s off entry %s", ep.DNSName, row.UUID)
-			if err := d.setCnames(c, row.UUID, without(splitCnames(row.Cnames), ep.DNSName)); err != nil {
-				return err
-			}
+		_, owned := parseDescr(row.Descr)
+		for name, content := range owned {
+			hostname, domain := splitFQDN(name)
+			records = append(records, record{
+				uuid:       row.UUID,
+				hostname:   hostname,
+				domain:     domain,
+				recordType: "TXT",
+				target:     `"` + content + `"`,
+			})
 		}
 	}
-
-	current := currentCnames(rows, target.uuid)
-	return d.setCnames(c, target.uuid, append(current, ep.DNSName))
-}
-
-func (d *dnsmasqPlugin) deleteCNAME(c *httpClient, ep *endpoint.Endpoint) error {
-	rows, err := d.fetchRows(c)
-	if err != nil {
-		return err
-	}
-
-	for _, row := range rows {
-		names := splitCnames(row.Cnames)
-		remaining := without(names, ep.DNSName)
-		if len(remaining) == len(names) {
-			continue
-		}
-
-		log.Debugf("deleteCNAME: removing %s from entry %s", ep.DNSName, row.UUID)
-		return d.setCnames(c, row.UUID, remaining)
-	}
-
-	log.Debugf("deleteCNAME: no entry aliases %s, skipping", ep.DNSName)
-	return nil
-}
-
-// currentCnames returns the cnames list of the row with the given uuid.
-func currentCnames(rows []dnsmasqSearchRow, uuid string) []string {
-	for _, row := range rows {
-		if row.UUID == uuid {
-			return splitCnames(row.Cnames)
-		}
-	}
-	return nil
+	return records, nil
 }
 
 // without returns names with every occurrence of drop removed.

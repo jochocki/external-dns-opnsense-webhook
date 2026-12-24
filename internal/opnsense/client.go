@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -136,12 +137,20 @@ func (c *httpClient) getRecords() ([]record, error) {
 		return nil, err
 	}
 
-	if cb, ok := c.plugin.(cnameBackend); ok {
-		cnames, err := cb.listCNAMEs(c, records)
+	if cl, ok := c.plugin.(cnameLister); ok {
+		cnames, err := cl.listCNAMEs(c, records)
 		if err != nil {
 			return nil, err
 		}
 		records = append(records, cnames...)
+	}
+
+	if ol, ok := c.plugin.(ownershipLister); ok {
+		owned, err := ol.listOwnership(c)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, owned...)
 	}
 
 	log.Debugf("getRecords: retrieved %d records", len(records))
@@ -177,13 +186,7 @@ func (c *httpClient) createRecord(ep *endpoint.Endpoint) error {
 
 	log.Debugf("createRecord: POST %s body: %s", c.plugin.addPath(), string(body))
 
-	resp, err := c.doRequest(http.MethodPost, c.plugin.addPath(), bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	return nil
+	return c.mutate(c.plugin.addPath(), body)
 }
 
 // deleteRecord removes a DNS record. Unsupported or missing records are skipped.
@@ -209,13 +212,37 @@ func (c *httpClient) deleteRecord(ep *endpoint.Endpoint) error {
 
 	log.Debugf("deleteRecord: deleting %s record %s (uuid=%s)", ep.RecordType, ep.DNSName, r.uuid)
 
-	resp, err := c.doRequest(http.MethodPost, c.plugin.delPath(r.uuid), strings.NewReader(emptyJSONObject))
+	return c.mutate(c.plugin.delPath(r.uuid), []byte(emptyJSONObject))
+}
+
+// apiResult is the body OPNsense returns for a settings change. A rejected
+// change still returns 200, with a result of "failed".
+type apiResult struct {
+	Result      string          `json:"result"`
+	UUID        string          `json:"uuid"`
+	Validations json.RawMessage `json:"validations"`
+}
+
+// decodeResult reads a settings response, turning a rejection into an error.
+func decodeResult(body io.Reader, reqPath string, result *apiResult) error {
+	if err := json.NewDecoder(body).Decode(result); err != nil {
+		return fmt.Errorf("decode response from %s: %w", reqPath, err)
+	}
+	if result.Result == "failed" {
+		return fmt.Errorf("opnsense rejected %s: %s", reqPath, result.Validations)
+	}
+	return nil
+}
+
+// mutate posts a settings change and checks that it was accepted.
+func (c *httpClient) mutate(reqPath string, body []byte) error {
+	resp, err := c.doRequest(http.MethodPost, reqPath, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 
-	return nil
+	return decodeResult(resp.Body, reqPath, &apiResult{})
 }
 
 // resolveCNAMETarget finds the A or AAAA record a CNAME should point at.
