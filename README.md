@@ -2,10 +2,13 @@
 
 <div align="center">
 
-[![GitHub Release](https://img.shields.io/github/v/release/crutonjohn/external-dns-opnsense-webhook?style=for-the-badge)](https://github.com/opnsense/external-dns-opnsense-webhook/releases)&nbsp;&nbsp;
+[![GitHub Release](https://img.shields.io/github/v/release/jochocki/external-dns-opnsense-webhook?style=for-the-badge)](https://github.com/jochocki/external-dns-opnsense-webhook/releases)&nbsp;&nbsp;
 [![Discord](https://img.shields.io/discord/673534664354430999?style=for-the-badge&label&logo=discord&logoColor=white&color=blue)](https://discord.gg/home-operations)
 
 </div>
+
+> [!NOTE]
+> This is a fork of [crutonjohn/external-dns-opnsense-webhook](https://github.com/crutonjohn/external-dns-opnsense-webhook). It adds support for dnsmasq, including `registry: txt` ownership, and publishes its own images.
 
 This webhook graciously ~~stolen~~ inspired by [Kashall's Unifi Webhook](https://github.com/kashalls/external-dns-unifi-webhook).
 
@@ -155,8 +158,8 @@ Another option would be to create `dnsendpoint` CRDs for all the records you nee
       name: webhook
       webhook:
         image:
-          repository: ghcr.io/crutonjohn/external-dns-opnsense-webhook
-          tag: main # replace with a versioned release tag
+          repository: ghcr.io/jochocki/external-dns-opnsense-webhook
+          tag: v1.1.0
         env:
           - name: OPNSENSE_API_SECRET
             valueFrom:
