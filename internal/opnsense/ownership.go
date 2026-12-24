@@ -13,8 +13,9 @@ import (
 // by external-dns's TXT registry are kept in the description of the entry they
 // describe, after anything a person has written there:
 //
-//	Office printer [external-dns a-printer.example.com=heritage=external-dns,...]
+//	Office printer [external-dns a-printer.example.com,printer.example.com=heritage=external-dns,...]
 //
+// Names with identical content share one copy of it, to keep descriptions short.
 // The TXT name and content are stored as given (less the surrounding quotes), so
 // the webhook never has to understand how the registry names its records.
 
@@ -28,7 +29,11 @@ func parseDescr(descr string) (text string, owned ownership) {
 	owned = ownership{}
 	for _, block := range ownershipBlock.FindAllStringSubmatch(descr, -1) {
 		for _, item := range strings.Split(block[1], "; ") {
-			if name, content, ok := strings.Cut(item, "="); ok {
+			names, content, ok := strings.Cut(item, "=")
+			if !ok {
+				continue
+			}
+			for _, name := range strings.Split(names, ",") {
 				owned[name] = content
 			}
 		}
@@ -36,16 +41,21 @@ func parseDescr(descr string) (text string, owned ownership) {
 	return strings.TrimSpace(ownershipBlock.ReplaceAllString(descr, "")), owned
 }
 
-// formatDescr is the inverse of parseDescr. Names are sorted so that an
+// formatDescr is the inverse of parseDescr. Names and groups are sorted so that an
 // unchanged set of records always renders the same way.
 func formatDescr(text string, owned ownership) string {
 	if len(owned) == 0 {
 		return text
 	}
 
-	items := make([]string, 0, len(owned))
+	byContent := map[string][]string{}
 	for name, content := range owned {
-		items = append(items, name+"="+content)
+		byContent[content] = append(byContent[content], name)
+	}
+	items := make([]string, 0, len(byContent))
+	for content, names := range byContent {
+		slices.Sort(names)
+		items = append(items, strings.Join(names, ",")+"="+content)
 	}
 	slices.Sort(items)
 
@@ -92,8 +102,8 @@ func newOwnershipRecord(ep *endpoint.Endpoint) (o ownershipRecord, ok bool, err 
 		content: strings.Trim(ep.Targets[0], `"`),
 		owned:   owned,
 	}
-	if strings.ContainsAny(o.name, "=;[]") || strings.ContainsAny(o.content, ";[]") {
-		return o, false, fmt.Errorf("ownership record %s cannot be stored: it contains one of the reserved characters ;[]", o.name)
+	if strings.ContainsAny(o.name, ",=;[]") || strings.ContainsAny(o.content, ";[]") {
+		return o, false, fmt.Errorf("ownership record %s cannot be stored: it contains a character reserved by the description format", o.name)
 	}
 
 	// Only the prefix or suffix says which type is meant, so set aside the

@@ -165,6 +165,23 @@ func TestParseDescrRoundTrip(t *testing.T) {
 	}
 }
 
+func TestFormatDescrGroupsIdenticalContent(t *testing.T) {
+	owned := ownership{
+		"www.example.com":       "owner=me,resource=one",
+		"a-app.example.com":     "owner=me,resource=one",
+		"cname-api.example.com": "owner=me,resource=two",
+	}
+	const want = "[external-dns a-app.example.com,www.example.com=owner=me,resource=one; " +
+		"cname-api.example.com=owner=me,resource=two]"
+	got := formatDescr("", owned)
+	if got != want {
+		t.Errorf("formatted %q", got)
+	}
+	if _, parsed := parseDescr(got); !reflect.DeepEqual(parsed, owned) {
+		t.Errorf("parsed %v", parsed)
+	}
+}
+
 func TestRejectedWriteIsAnError(t *testing.T) {
 	err := decodeResult(strings.NewReader(`{"result":"failed","validations":{"host.descr":"nope"}}`), "settings/addHost", &apiResult{})
 	if err == nil || !strings.Contains(err.Error(), "nope") {

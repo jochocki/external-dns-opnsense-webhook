@@ -57,11 +57,12 @@ Two consequences worth knowing:
 With `registry: txt`, ExternalDNS records what it owns in TXT records. Dnsmasq has no TXT records, so the webhook keeps them in the description of the host entry they describe, after anything already written there:
 
 ```text
-Office printer [external-dns a-printer.example.com=heritage=external-dns,external-dns/owner=default]
+Office printer [external-dns a-printer.example.com,printer.example.com=heritage=external-dns,external-dns/owner=default]
 ```
 
 This makes `policy: sync` safe to use: ExternalDNS only updates or deletes records carrying its own `txtOwnerId`.
 
+- Records with identical ownership share one copy of it, listed by name before the `=`.
 - Don't edit the `[external-dns ...]` block. Removing it makes ExternalDNS treat the record as unmanaged.
 - Entries that existed before have no ownership and are never changed. To hand one over to ExternalDNS, delete it and let ExternalDNS recreate it. This includes records created earlier with `registry: noop`.
 - Deleting a host entry would also delete its CNAMEs and DHCP reservation. If an owned entry still has either when its record is removed, the entry is kept and only released from ownership, so remove it by hand.
