@@ -26,6 +26,7 @@ import (
 	"testing"
 
 	"sigs.k8s.io/external-dns/endpoint"
+	"sigs.k8s.io/external-dns/plan"
 )
 
 func liveClient(t *testing.T) *httpClient {
@@ -170,7 +171,7 @@ func TestLiveRoundTrip(t *testing.T) {
 	// Clean up whatever we manage to create, in reverse dependency order.
 	t.Cleanup(func() {
 		for _, ep := range []*endpoint.Endpoint{epCNAME, epA, epB} {
-			if err := c.deleteRecord(ep); err != nil {
+			if err := liveApply(c, &plan.Changes{Delete: []*endpoint.Endpoint{ep}}); err != nil {
 				t.Errorf("cleanup: delete %s %s: %v", ep.RecordType, ep.DNSName, err)
 			}
 		}
@@ -193,33 +194,36 @@ func TestLiveRoundTrip(t *testing.T) {
 	})
 
 	// A CNAME with no target must be refused rather than silently dropped.
-	if err := c.createRecord(epCNAME); err == nil {
+	if err := liveApply(c, &plan.Changes{Create: []*endpoint.Endpoint{epCNAME}}); err == nil {
 		t.Error("expected creating a CNAME with no target to fail")
 	} else {
 		t.Logf("CNAME without target correctly refused: %v", err)
 	}
 
 	for _, ep := range []*endpoint.Endpoint{epA, epB} {
-		if err := c.createRecord(ep); err != nil {
+		if err := liveApply(c, &plan.Changes{Create: []*endpoint.Endpoint{ep}}); err != nil {
 			t.Fatalf("create %s: %v", ep.DNSName, err)
 		}
 	}
 	assertPresent(t, c, targetA, "A", "192.0.2.10")
 	assertPresent(t, c, targetB, "A", "192.0.2.11")
 
-	if err := c.createRecord(epCNAME); err != nil {
+	if err := liveApply(c, &plan.Changes{Create: []*endpoint.Endpoint{epCNAME}}); err != nil {
 		t.Fatalf("create CNAME: %v", err)
 	}
 	assertPresent(t, c, cname, "CNAME", targetA)
 
 	// Creating the same CNAME again must be a no-op, not a duplicate.
-	if err := c.createRecord(epCNAME); err != nil {
+	if err := liveApply(c, &plan.Changes{Create: []*endpoint.Endpoint{epCNAME}}); err != nil {
 		t.Fatalf("recreate CNAME: %v", err)
 	}
 	assertPresent(t, c, cname, "CNAME", targetA)
 
 	// Repointing must move it, leaving exactly one CNAME behind.
-	if err := c.createRecord(epCNAMEMoved); err != nil {
+	if err := liveApply(c, &plan.Changes{
+		UpdateOld: []*endpoint.Endpoint{epCNAME},
+		UpdateNew: []*endpoint.Endpoint{epCNAMEMoved},
+	}); err != nil {
 		t.Fatalf("repoint CNAME: %v", err)
 	}
 	assertPresent(t, c, cname, "CNAME", targetB)
@@ -239,11 +243,29 @@ func TestLiveRoundTrip(t *testing.T) {
 	}
 
 	// Deleting the CNAME must leave its host entry intact.
-	if err := c.deleteRecord(epCNAME); err != nil {
+	if err := liveApply(c, &plan.Changes{Delete: []*endpoint.Endpoint{epCNAME}}); err != nil {
 		t.Fatalf("delete CNAME: %v", err)
 	}
 	assertAbsent(t, c, cname, "CNAME")
 	assertPresent(t, c, targetB, "A", "192.0.2.11")
+}
+
+// liveApply applies changes without reloading the service.
+func liveApply(c *httpClient, changes *plan.Changes) error {
+	if a, ok := c.plugin.(changeApplier); ok {
+		return a.applyChanges(c, changes)
+	}
+	for _, ep := range append(changes.UpdateOld, changes.Delete...) {
+		if err := c.deleteRecord(ep); err != nil {
+			return err
+		}
+	}
+	for _, ep := range append(changes.Create, changes.UpdateNew...) {
+		if err := c.createRecord(ep); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func assertPresent(t *testing.T, c *httpClient, fqdn, recordType, target string) {
